@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Database & Local Secrets
+*.db
+*.sqlite
+*.sqlite3
+.env
+
+# Testing & Cache
+.pytest_cache/
+.coverage
+htmlcov/
+*.log

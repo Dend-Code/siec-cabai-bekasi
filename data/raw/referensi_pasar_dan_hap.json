@@ -1,0 +1,66 @@
+{
+  "komoditas": "Cabai Merah Keriting",
+  "wilayah": "Kota Bekasi, Jawa Barat",
+  "hap_bapanas": {
+    "regulasi": "Peraturan Bapanas No. 11 Tahun 2022 (diperbarui Perbadan 17/2023 & 12/2024; nilai 2026 perlu verifikasi)",
+    "konsumen_bawah_rp": 37000,
+    "konsumen_atas_rp": 55000,
+    "produsen_bawah_rp": 22000,
+    "produsen_atas_rp": 29600
+  },
+  "aturan_sinyal": {
+    "ambang_bahaya_rp": 70000,
+    "ambang_wow_persen": 20.0,
+    "plafon_beli_aman_rp": 62000,
+    "daya_tahan_susut_hari": 3
+  },
+  "referensi_pasar": [
+    {
+      "sumber": "PIHPS Nasional [S2]",
+      "periode": "1 Okt 2026",
+      "harga_rp_kg": 71450,
+      "catatan": "Harga acuan nasional awal Oktober"
+    },
+    {
+      "sumber": "PIHPS Nasional [S2]",
+      "periode": "5 Okt 2026",
+      "harga_rp_kg": 74700,
+      "catatan": "Kenaikan berlanjut di awal Oktober"
+    },
+    {
+      "sumber": "PIHPS Nasional [S2]",
+      "periode": "4 Nov 2026",
+      "harga_rp_kg": 85525,
+      "catatan": "Rentang rilis media Rp83.050–88.000/kg"
+    },
+    {
+      "sumber": "Pasar Induk Kramat Jati (PIKJ) [S5]",
+      "periode": "24 Feb 2026",
+      "harga_rp_kg": 50000,
+      "catatan": "Barometer grosir Jabodetabek pasca operasi pasar 10,9 ton"
+    },
+    {
+      "sumber": "Pasar Induk Cibitung [S6]",
+      "periode": "Mar 2026",
+      "harga_rp_kg": null,
+      "catatan": "Pasokan dilaporkan melimpah (n/a untuk serial harian lokal)"
+    },
+    {
+      "sumber": "Cabai Merah Besar Nasional (Substitusi) [S2]",
+      "periode": "4 Nov 2026",
+      "harga_rp_kg": 67025,
+      "catatan": "Rentang Rp63.650–70.400/kg (Rp17.600–19.400 lebih murah)"
+    }
+  ],
+  "peringatan_bmkg_iklim": {
+    "status": "Waspada Awal Musim Hujan & El Niño Kuat [E6]",
+    "musim_hujan_historis_dampak": "+22.6% rata-rata harga Nov–Mar dibanding Apr–Okt (p < 0.001, r = 0.37)",
+    "catatan": "Prediksi BMKG musim hujan 2026/2027 dimulai November dengan potensi puncak berdekatan serta sisa efek El Niño hingga awal 2027."
+  },
+  "keterbatasan_data": [
+    "Data harga PIHPS harian hanya mencakup 995 hari kerja (199 minggu, 2 Jan 2023–23 Okt 2026) atau sekitar 4 siklus tahunan.",
+    "Series stok Simawas harian (1.186 baris) dan indeks Niño 3.4 belum tersedia lokal dalam folder ini; modul uji Granger siap mengeksekusi otomatis jika CSV eksternal diunggah melalui tab Impor Data.",
+    "Anomali satu hari 20 Jun 2025 (+93,5%) dan 58,0% perubahan harian nol dicatat sebagai keterbatasan pelaporan harga.",
+    "Rekomendasi sistem adalah pendukung keputusan (Decision Support System), BUKAN keputusan otomatis."
+  ]
+}
