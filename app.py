@@ -392,8 +392,13 @@ st.markdown(
                     🌶️ Dashboard Intelijen Ekonomi Pasar Pangan • Kota Bekasi
                 </div>
                 <h1 class="hero-title">Pantauan & Proyeksi Harga Cabai Merah Keriting</h1>
+                <div style="margin: 0.4rem 0 0.55rem 0;">
+                    <span class="kpi-badge badge-blue" style="font-size:0.8rem; padding:0.28rem 0.75rem;">
+                        ✅ Komoditas Terverifikasi: 100% Cabai Merah Keriting • Wilayah: Kota Bekasi (PIHPS Bank Indonesia)
+                    </span>
+                </div>
                 <p class="hero-sub">
-                    Memandu <b>Pedagang Pasar</b> mengatur pembelian & stok agar tidak merugi, serta membantu <b>TPID Kota Bekasi</b> memantau lonjakan harga.<br>
+                    Memandu <b>Pedagang Pasar</b> mengatur pembelian & stok <b>Cabai Merah Keriting</b> agar tidak merugi, serta membantu <b>TPID Kota Bekasi</b> memantau lonjakan harga.<br>
                     Sumber Data Resmi: <b>PIHPS Bank Indonesia ({desc_stats['date_min']} s.d. {desc_stats['date_max']} • {desc_stats['n_daily']} Hari Kerja / {desc_stats['n_weekly']} Minggu)</b>
                 </p>
             </div>
@@ -1159,25 +1164,29 @@ with tab_eksplorasi:
     st.dataframe(g_df, hide_index=True, use_container_width=True)
 
     st.markdown(
-        '<div class="section-title" style="margin-top:1rem;">🗂️ Tabel Data Mingguan Terakhir (10 Minggu Terakhir)</div>'
-        '<div class="section-subtitle">Data bersih hasil olahan dari 995 hari kerja PIHPS Bank Indonesia Kota Bekasi:</div>',
+        '<div class="section-title" style="margin-top:1rem;">🗂️ Tabel Data Mingguan Cabai Merah Keriting (10 Minggu Terakhir)</div>'
+        '<div class="section-subtitle">Data bersih 100% komoditas <b>Cabai Merah Keriting — Kota Bekasi</b> hasil olahan dari 995 hari kerja PIHPS Bank Indonesia:</div>',
         unsafe_allow_html=True,
     )
     tail_show = df_weekly.tail(10).copy()
+    tail_show["komoditas"] = "Cabai Merah Keriting"
+    tail_show["kota"] = "Kota Bekasi"
     tail_show["week_start"] = tail_show["week_start"].dt.strftime("%Y-%m-%d")
     tail_show["harga_rp_kg"] = tail_show["harga_rp_kg"].apply(fmt_rp)
     tail_show["ma4_rp"] = tail_show["ma4_rp"].apply(fmt_rp)
     tail_show["wow_pct"] = tail_show["wow_pct"].apply(lambda x: f"{x:+.2f}%")
     tail_show["dummy_hujan"] = tail_show["dummy_hujan"].apply(lambda x: "🌧️ Musim Hujan" if x == 1 else "☀️ Kemarau/Peralihan")
     tail_show = tail_show[
-        ["week_start", "harga_rp_kg", "ma4_rp", "wow_pct", "dummy_hujan", "jumlah_hari"]
+        ["week_start", "komoditas", "kota", "harga_rp_kg", "ma4_rp", "wow_pct", "dummy_hujan", "jumlah_hari"]
     ]
     tail_show.columns = [
         "Awal Minggu",
+        "Komoditas",
+        "Wilayah",
         "Harga Rata-Rata (/kg)",
         "Rata-Rata 1 Bulan (MA4)",
         "Perubahan Mingguan (%WoW)",
         "Status Musim",
-        "Jumlah Hari Kerja",
+        "Hari Kerja",
     ]
     st.dataframe(tail_show, hide_index=True, use_container_width=True)

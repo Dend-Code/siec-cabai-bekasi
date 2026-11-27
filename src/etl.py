@@ -40,6 +40,14 @@ def load_raw_pihps(csv_path: str | Path) -> pd.DataFrame:
     if "komoditas" not in df.columns:
         df["komoditas"] = "Cabai Merah Keriting"
 
+    # Pastikan hanya memproses komoditas Cabai Merah Keriting
+    mask_cmk = df["komoditas"].astype(str).str.strip().str.lower() == "cabai merah keriting"
+    if not mask_cmk.all():
+        df = df[mask_cmk].reset_index(drop=True)
+    if df.empty:
+        raise ValueError("Data Cabai Merah Keriting tidak ditemukan di dalam dataset.")
+    df["komoditas"] = "Cabai Merah Keriting"
+
     return df
 
 
@@ -47,7 +55,7 @@ def aggregate_weekly(
     df_daily: pd.DataFrame,
     exog_df: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Mengagregasi data harian menjadi deret waktu mingguan (Minggu–Sabtu)."""
+    """Mengagregasi data harian Cabai Merah Keriting menjadi deret waktu mingguan (Minggu–Sabtu)."""
     work = df_daily.copy()
     work["week_start"] = work["tanggal"] - pd.to_timedelta(
         (work["tanggal"].dt.day_of_week + 1) % 7, unit="D"
@@ -64,6 +72,8 @@ def aggregate_weekly(
         .reset_index(drop=True)
     )
 
+    weekly["komoditas"] = "Cabai Merah Keriting"
+    weekly["kota"] = "Kota Bekasi"
     weekly["harga_rp_kg"] = weekly["harga_rp_kg"].round(2)
     weekly["log_harga"] = np.log(weekly["harga_rp_kg"])
     weekly["ma4_rp"] = weekly["harga_rp_kg"].rolling(window=4, min_periods=1).mean().round(2)

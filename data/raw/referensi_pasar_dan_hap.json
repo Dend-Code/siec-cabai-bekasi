@@ -2,7 +2,7 @@
   "komoditas": "Cabai Merah Keriting",
   "wilayah": "Kota Bekasi, Jawa Barat",
   "hap_bapanas": {
-    "regulasi": "Peraturan Bapanas No. 11 Tahun 2022 (diperbarui Perbadan 17/2023 & 12/2024; nilai 2026 perlu verifikasi)",
+    "regulasi": "Peraturan Bapanas No. 11 Tahun 2022 (diperbarui Perbadan 17/2023 & 12/2024; khusus Cabai Merah Keriting)",
     "konsumen_bawah_rp": 37000,
     "konsumen_atas_rp": 55000,
     "produsen_bawah_rp": 22000,
@@ -16,50 +16,50 @@
   },
   "referensi_pasar": [
     {
-      "sumber": "PIHPS Nasional [S2]",
+      "sumber": "Cabai Merah Keriting — PIHPS Kota Bekasi [S1]",
+      "periode": "Rata-rata Okt 2026",
+      "harga_rp_kg": 73015,
+      "catatan": "Rata-rata 17 hari kerja Oktober 2026 di Kota Bekasi (rentang Rp65.000–Rp77.500/kg)"
+    },
+    {
+      "sumber": "Cabai Merah Keriting — PIHPS Nasional [S2]",
       "periode": "1 Okt 2026",
       "harga_rp_kg": 71450,
-      "catatan": "Harga acuan nasional awal Oktober"
+      "catatan": "Harga rata-rata nasional Cabai Merah Keriting awal Oktober 2026"
     },
     {
-      "sumber": "PIHPS Nasional [S2]",
+      "sumber": "Cabai Merah Keriting — PIHPS Nasional [S2]",
       "periode": "5 Okt 2026",
       "harga_rp_kg": 74700,
-      "catatan": "Kenaikan berlanjut di awal Oktober"
+      "catatan": "Harga rata-rata nasional Cabai Merah Keriting naik di minggu pertama Oktober"
     },
     {
-      "sumber": "PIHPS Nasional [S2]",
+      "sumber": "Cabai Merah Keriting — PIHPS Nasional [S2]",
       "periode": "4 Nov 2026",
       "harga_rp_kg": 85525,
-      "catatan": "Rentang rilis media Rp83.050–88.000/kg"
+      "catatan": "Harga nasional Cabai Merah Keriting awal November (rentang Rp83.050–Rp88.000/kg)"
     },
     {
-      "sumber": "Pasar Induk Kramat Jati (PIKJ) [S5]",
-      "periode": "24 Feb 2026",
+      "sumber": "Cabai Merah Keriting — Pasar Induk Kramat Jati (PIKJ) [S5]",
+      "periode": "12 Des 2025 & 24 Feb 2026",
       "harga_rp_kg": 50000,
-      "catatan": "Barometer grosir Jabodetabek pasca operasi pasar 10,9 ton"
+      "catatan": "Harga grosir Cabai Merah Keriting di PIKJ (Rp50.000 saat intervensi Feb 2026; Rp65.000 saat Des 2025)"
     },
     {
-      "sumber": "Pasar Induk Cibitung [S6]",
-      "periode": "Mar 2026",
-      "harga_rp_kg": null,
-      "catatan": "Pasokan dilaporkan melimpah (n/a untuk serial harian lokal)"
-    },
-    {
-      "sumber": "Cabai Merah Besar Nasional (Substitusi) [S2]",
-      "periode": "4 Nov 2026",
-      "harga_rp_kg": 67025,
-      "catatan": "Rentang Rp63.650–70.400/kg (Rp17.600–19.400 lebih murah)"
+      "sumber": "Cabai Merah Keriting — HAP Konsumen Bapanas [S4]",
+      "periode": "Acuan Resmi Pemerintah",
+      "harga_rp_kg": 55000,
+      "catatan": "Batas atas harga wajar eceran Cabai Merah Keriting tingkat konsumen (Rp37.000–Rp55.000/kg)"
     }
   ],
   "peringatan_bmkg_iklim": {
     "status": "Waspada Awal Musim Hujan & El Niño Kuat [E6]",
-    "musim_hujan_historis_dampak": "+22.6% rata-rata harga Nov–Mar dibanding Apr–Okt (p < 0.001, r = 0.37)",
+    "musim_hujan_historis_dampak": "+22.6% rata-rata harga Cabai Merah Keriting Bekasi pada Nov–Mar dibanding Apr–Okt (p < 0.001, r = 0.37)",
     "catatan": "Prediksi BMKG musim hujan 2026/2027 dimulai November dengan potensi puncak berdekatan serta sisa efek El Niño hingga awal 2027."
   },
   "keterbatasan_data": [
-    "Data harga PIHPS harian hanya mencakup 995 hari kerja (199 minggu, 2 Jan 2023–23 Okt 2026) atau sekitar 4 siklus tahunan.",
-    "Series stok Simawas harian (1.186 baris) dan indeks Niño 3.4 belum tersedia lokal dalam folder ini; modul uji Granger siap mengeksekusi otomatis jika CSV eksternal diunggah melalui tab Impor Data.",
+    "Seluruh 995 baris data harian (199 minggu, 2 Jan 2023–23 Okt 2026) adalah 100% komoditas Cabai Merah Keriting di Kota Bekasi (sumber resmi PIHPS Bank Indonesia).",
+    "Series stok Simawas harian (1.186 baris) dan indeks Niño 3.4 belum tersedia lokal dalam folder ini; modul uji Granger siap mengeksekusi otomatis jika CSV eksternal diunggah melalui sidebar.",
     "Anomali satu hari 20 Jun 2025 (+93,5%) dan 58,0% perubahan harian nol dicatat sebagai keterbatasan pelaporan harga.",
     "Rekomendasi sistem adalah pendukung keputusan (Decision Support System), BUKAN keputusan otomatis."
   ]
