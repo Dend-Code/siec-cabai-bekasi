@@ -1,0 +1,40 @@
+{
+  "source_name": "Open-Meteo Historical Weather API",
+  "endpoint": "https://archive-api.open-meteo.com/v1/archive",
+  "model": "era5",
+  "location": "Kota Bekasi, Jawa Barat, Indonesia",
+  "requested_coordinates": {
+    "latitude": -6.2383,
+    "longitude": 106.9756
+  },
+  "coordinate_source": "Pusat Kota Bekasi (kawasan Pemkot/Alun-Alun Kota Bekasi, Jl. Jend. Ahmad Yani), referensi geografis OpenStreetMap/GeoNames (-6.2383, 106.9756).",
+  "timezone": "Asia/Jakarta",
+  "requested_period": {
+    "start_date": "2023-01-02",
+    "end_date": "2026-10-23"
+  },
+  "retrieved_at_utc": "2026-12-03T14:53:25.951613+00:00",
+  "variables": {
+    "precipitation_sum": "Total curah hujan harian (mm)",
+    "temperature_2m_mean": "Rata-rata suhu udara 2m harian (°C)"
+  },
+  "audit": {
+    "row_count": 1391,
+    "date_min": "2023-01-02",
+    "date_max": "2026-10-23",
+    "duplicate_dates": 0,
+    "missing_values": {
+      "tanggal": 0,
+      "precipitation_sum": 0,
+      "temperature_2m_mean": 0
+    },
+    "units": {
+      "tanggal": "iso8601",
+      "precipitation_sum": "mm",
+      "temperature_2m_mean": "°C"
+    },
+    "grid_latitude": -6.25,
+    "grid_longitude": 107.0,
+    "elevation_m": 19.0
+  }
+}

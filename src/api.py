@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import FastAPI, Query
 
 from src.analytics import (
+    analyze_weather_price_integration,
     evaluate_walk_forward,
     forecast_future,
     run_granger_and_ccf,
@@ -20,15 +21,21 @@ from src.dss import (
     generate_trader_recommendation,
 )
 from src.etl import aggregate_weekly, compute_descriptive_stats, load_raw_pihps
+from src.integration import (
+    aggregate_weather_weekly,
+    integrate_weekly_datasets,
+    load_raw_weather,
+)
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 RAW_CSV = ROOT_DIR / "data" / "raw" / "harga_cabai_merah_keriting_bekasi_2023_2026.csv"
+WEATHER_CSV = ROOT_DIR / "data" / "raw" / "curah_hujan_bekasi_2023_2026.csv"
 REF_JSON = ROOT_DIR / "data" / "raw" / "referensi_pasar_dan_hap.json"
 
 app = FastAPI(
     title="SIEC REST API — Kota Bekasi",
     description="Backend layanan intelijen ekonomi cabai merah keriting berbasis ARIMA/SARIMAX & Baseline Naive.",
-    version="0.1.0",
+    version="0.2.0",
 )
 
 
@@ -37,12 +44,26 @@ def _load_bundle() -> dict[str, Any]:
     df_weekly = aggregate_weekly(df_daily)
     with open(REF_JSON, "r", encoding="utf-8") as f:
         ref = json.load(f)
-    return {"daily": df_daily, "weekly": df_weekly, "ref": ref}
+
+    df_integrated = None
+    integration_report = None
+    if WEATHER_CSV.exists():
+        df_weather_daily, _ = load_raw_weather(WEATHER_CSV)
+        df_weather_weekly = aggregate_weather_weekly(df_weather_daily)
+        df_integrated, integration_report = integrate_weekly_datasets(df_weekly, df_weather_weekly)
+
+    return {
+        "daily": df_daily,
+        "weekly": df_weekly,
+        "ref": ref,
+        "integrated": df_integrated,
+        "integration_report": integration_report,
+    }
 
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "service": "SIEC API", "version": "0.1.0"}
+    return {"status": "ok", "service": "SIEC API", "version": app.version}
 
 
 @app.get("/api/v1/market-pulse")
@@ -76,8 +97,22 @@ def get_evaluation() -> dict[str, Any]:
 @app.get("/api/v1/factors")
 def get_factors() -> dict[str, Any]:
     bundle = _load_bundle()
-    granger = run_granger_and_ccf(bundle["weekly"], max_lag=4)
+    target_df = bundle["integrated"] if bundle["integrated"] is not None else bundle["weekly"]
+    granger = run_granger_and_ccf(target_df, max_lag=4)
     return {"granger_and_ccf": granger, "referensi_eksternal": bundle["ref"]}
+
+
+@app.get("/api/v1/integration")
+def get_integration_summary() -> dict[str, Any]:
+    bundle = _load_bundle()
+    if bundle["integrated"] is None:
+        return {"available": False, "detail": "Dataset cuaca Open-Meteo ERA5 belum tersedia."}
+    analysis = analyze_weather_price_integration(bundle["integrated"])
+    return {
+        "available": True,
+        "validation_report": bundle["integration_report"],
+        "weather_price_analysis": analysis,
+    }
 
 
 @app.get("/api/v1/recommendations")

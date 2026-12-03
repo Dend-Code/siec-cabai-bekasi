@@ -10,6 +10,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from src.analytics import (
+    analyze_weather_price_integration,
     evaluate_walk_forward,
     forecast_future,
     run_granger_and_ccf,
@@ -27,11 +28,19 @@ from src.etl import (
     load_raw_pihps,
     save_processed,
 )
+from src.integration import (
+    aggregate_weather_weekly,
+    integrate_weekly_datasets,
+    load_raw_weather,
+    save_integrated_dataset,
+)
 
 
 def main() -> None:
     raw_csv = ROOT_DIR / "data" / "raw" / "harga_cabai_merah_keriting_bekasi_2023_2026.csv"
+    weather_csv = ROOT_DIR / "data" / "raw" / "curah_hujan_bekasi_2023_2026.csv"
     out_csv = ROOT_DIR / "data" / "processed" / "dataset_mingguan_siec.csv"
+    out_integrated_csv = ROOT_DIR / "data" / "processed" / "dataset_terintegrasi_minggu11.csv"
 
     print("1. Memuat & membersihkan data PIHPS BI...")
     df_daily = load_raw_pihps(raw_csv)
@@ -40,10 +49,30 @@ def main() -> None:
     stats = compute_descriptive_stats(df_daily, df_weekly)
     print(f"   Harian: {stats['n_daily']} baris | Mingguan: {stats['n_weekly']} minggu | r(lag-1): {stats['autocorr_lag1']}")
 
+    df_integrated = None
+    integration_report = None
+    if weather_csv.exists():
+        print("1b. Integrasi data cuaca Open-Meteo ERA5 (Minggu ke-11)...")
+        df_weather_daily, _ = load_raw_weather(weather_csv)
+        df_weather_weekly = aggregate_weather_weekly(df_weather_daily)
+        df_integrated, integration_report = integrate_weekly_datasets(df_weekly, df_weather_weekly)
+        save_integrated_dataset(df_integrated, out_integrated_csv)
+        weather_analysis = analyze_weather_price_integration(df_integrated)
+        reg = weather_analysis["rainfall_regime_comparison"]
+        print(
+            f"   Integrasi LEFT JOIN week_start: {integration_report['rows_before_primary']} -> "
+            f"{integration_report['rows_after_merge']} baris | Coverage: {integration_report['weather_coverage_pct']}%"
+        )
+        print(
+            f"   Hujan Tinggi (>= {reg['median_threshold_mm']} mm): mean Rp{reg['high_rain_mean_price_rp']:,.0f} "
+            f"vs Rendah: mean Rp{reg['low_rain_mean_price_rp']:,.0f} (Mann-Whitney p={reg['mannwhitney_p']})"
+        )
+
     print("2. Uji stasioneritas ADF & kausalitas Granger...")
     adf = run_stationarity_tests(df_weekly["log_harga"])
     print(f"   ADF level p={adf['level_pvalue']} | ADF diff(1) p={adf['diff1_pvalue']}")
-    granger = run_granger_and_ccf(df_weekly)
+    granger_input = df_integrated if df_integrated is not None else df_weekly
+    granger = run_granger_and_ccf(granger_input)
     for g in granger:
         print(f"   {g['variabel']}: lag={g['best_lag']}, r={g['ccf_r']}, Granger p={g['granger_p']}, lolos={g['lolos_uji']}")
 
@@ -61,7 +90,15 @@ def main() -> None:
     print(f"   TPID Pemicu Aktif: {tpid['jumlah_pemicu_aktif']}/4")
 
     print("5. Menyimpan snapshot ke SQLite database (data/siec.db)...")
-    sync_snapshot_to_db(df_daily, df_weekly, eval_rows, fc, status)
+    sync_snapshot_to_db(
+        df_daily,
+        df_weekly,
+        eval_rows,
+        fc,
+        status,
+        df_integrated=df_integrated,
+        integration_report=integration_report,
+    )
     print("Pipeline SIEC selesai dengan sukses.")
 
 
