@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 from scipy.stats import norm
 from sklearn.metrics import mean_absolute_error, root_mean_squared_error
 from statsmodels.tsa.statespace.sarimax import SARIMAX
@@ -14,9 +15,9 @@ from statsmodels.tsa.stattools import adfuller, grangercausalitytests
 
 
 def run_stationarity_tests(log_series: pd.Series) -> dict[str, Any]:
-    """Menjalankan uji Augmented Dickey-Fuller pada level dan first-difference log harga."""
-    lvl = adfuller(log_series.dropna(), autolag="AIC")
-    diff1 = adfuller(log_series.diff().dropna(), autolag="AIC")
+    """Menjalankan uji Augmented Dickey-Fuller pada level dan first-difference."""
+    lvl = adfuller(log_series.dropna(), autolag="AIC", result_object=False)
+    diff1 = adfuller(log_series.diff().dropna(), autolag="AIC", result_object=False)
     return {
         "level_stat": round(float(lvl[0]), 4),
         "level_pvalue": round(float(lvl[1]), 4),
@@ -35,7 +36,11 @@ def run_granger_and_ccf(
 ) -> list[dict[str, Any]]:
     """Menguji korelasi silang berjeda dan kausalitas Granger terhadap perubahan log harga."""
     if candidate_cols is None:
-        candidate_cols = [c for c in ["dummy_hujan", "stok_cabai_ton", "nino_34"] if c in df_weekly.columns]
+        candidate_cols = [
+            c
+            for c in ["dummy_hujan", "curah_hujan_mm", "suhu_rata_c", "stok_cabai_ton", "nino_34"]
+            if c in df_weekly.columns
+        ]
 
     y_diff = df_weekly["log_harga"].diff().dropna()
     results: list[dict[str, Any]] = []
@@ -57,7 +62,7 @@ def run_granger_and_ccf(
             continue
 
         aligned = pd.concat([y_diff, series.loc[y_diff.index]], axis=1).dropna()
-        best_lag = 1
+        best_ccf_lag = 0
         best_r = 0.0
         for lag in range(0, max_lag + 1):
             shifted = aligned[col].shift(lag)
@@ -66,37 +71,153 @@ def run_granger_and_ccf(
                 r = float(valid["log_harga"].corr(valid[col]))
                 if abs(r) > abs(best_r):
                     best_r = r
-                    best_lag = lag
+                    best_ccf_lag = lag
 
         granger_data = aligned[["log_harga", col]]
+        best_lag = best_ccf_lag
         best_f, min_p = None, 1.0
+        granger_error = None
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                gc = grangercausalitytests(granger_data, maxlag=max_lag, verbose=False)
+                gc = grangercausalitytests(granger_data, maxlag=max_lag)
             for lag, res in gc.items():
                 f_stat, p_val, _, _ = res[0]["ssr_ftest"]
                 if p_val < min_p:
                     min_p = float(p_val)
                     best_f = float(f_stat)
-                    best_lag = lag
-        except Exception:
+                    best_lag = int(lag)
+        except Exception as exc:
+            granger_error = str(exc)
             min_p = 1.0
 
-        lolos = bool(min_p < 0.05)
+        lolos = bool(granger_error is None and min_p < 0.05)
+        if granger_error is not None:
+            catatan = f"Uji Granger gagal dijalankan: {granger_error}"
+        elif lolos:
+            catatan = "Signifikan secara statistik (p < 0,05; indikasi prediktif, bukan bukti sebab-akibat)"
+        else:
+            catatan = "Tidak signifikan sebagai prediktor Granger langsung (p >= 0,05)"
+
         results.append(
             {
                 "variabel": col,
                 "best_lag": int(best_lag),
                 "ccf_r": round(best_r, 3),
                 "granger_f": round(best_f, 3) if best_f is not None else None,
-                "granger_p": round(min_p, 4),
+                "granger_p": round(min_p, 4) if granger_error is None else None,
                 "lolos_uji": lolos,
-                "catatan": "Signifikan (p < 0,05)" if lolos else "Tidak signifikan sebagai prediktor Granger langsung (p >= 0,05)",
+                "catatan": catatan,
             }
         )
 
     return results
+
+
+def analyze_weather_price_integration(df_integrated: pd.DataFrame) -> dict[str, Any]:
+    """Menganalisis hubungan curah hujan & suhu (ERA5) dengan harga cabai (PIHPS)."""
+    corr_rows: list[dict[str, Any]] = []
+    feature_pairs = [
+        ("curah_hujan_mm", "Curah Hujan Mingguan (t)"),
+        ("curah_hujan_mm_lag1", "Curah Hujan Lag-1 Minggu (t-1)"),
+        ("curah_hujan_mm_lag4", "Curah Hujan Lag-4 Minggu (t-4)"),
+        ("suhu_rata_c", "Suhu Rata-Rata Mingguan (t)"),
+        ("suhu_rata_c_lag1", "Suhu Rata-Rata Lag-1 Minggu (t-1)"),
+        ("suhu_rata_c_lag4", "Suhu Rata-Rata Lag-4 Minggu (t-4)"),
+    ]
+    targets = [
+        ("harga_rp_kg", "Harga Rata-Rata (Rp/kg)"),
+        ("wow_pct", "Perubahan Mingguan (%WoW)"),
+    ]
+
+    for feat_col, feat_label in feature_pairs:
+        if feat_col not in df_integrated.columns:
+            continue
+        for tgt_col, tgt_label in targets:
+            sub = df_integrated[[feat_col, tgt_col]].dropna()
+            if len(sub) < 10:
+                continue
+            pr, pp = stats.pearsonr(sub[feat_col], sub[tgt_col])
+            sr, sp = stats.spearmanr(sub[feat_col], sub[tgt_col])
+            corr_rows.append(
+                {
+                    "variabel_cuaca": feat_col,
+                    "label_cuaca": feat_label,
+                    "target": tgt_col,
+                    "label_target": tgt_label,
+                    "n_observasi": int(len(sub)),
+                    "pearson_r": round(float(pr), 4),
+                    "pearson_p": round(float(pp), 6),
+                    "spearman_rho": round(float(sr), 4),
+                    "spearman_p": round(float(sp), 6),
+                    "signifikan_5pct": bool(pp < 0.05 or sp < 0.05),
+                }
+            )
+
+    rain_median = float(df_integrated["curah_hujan_mm"].median())
+    high_rain = df_integrated[df_integrated["curah_hujan_mm"] >= rain_median]
+    low_rain = df_integrated[df_integrated["curah_hujan_mm"] < rain_median]
+    u_stat, u_pval = stats.mannwhitneyu(
+        high_rain["harga_rp_kg"].dropna(),
+        low_rain["harga_rp_kg"].dropna(),
+        alternative="two-sided",
+    )
+
+    high_mean = float(high_rain["harga_rp_kg"].mean())
+    low_mean = float(low_rain["harga_rp_kg"].mean())
+    selisih_rp = high_mean - low_mean
+    selisih_pct = ((high_mean / low_mean) - 1.0) * 100.0 if low_mean > 0 else 0.0
+
+    # Perbandingan dengan dummy musim hujan kalender (Nov-Mar)
+    rain_cal = df_integrated[df_integrated["dummy_hujan"] == 1]
+    dry_cal = df_integrated[df_integrated["dummy_hujan"] == 0]
+
+    stationarity_weather = {
+        col: run_stationarity_tests(df_integrated[col])
+        for col in ["curah_hujan_mm", "suhu_rata_c"]
+        if col in df_integrated.columns
+    }
+    granger_weather = run_granger_and_ccf(
+        df_integrated,
+        candidate_cols=[c for c in ["curah_hujan_mm", "suhu_rata_c"] if c in df_integrated.columns],
+        max_lag=4,
+    )
+
+    return {
+        "correlations": corr_rows,
+        "rainfall_regime_comparison": {
+            "median_threshold_mm": round(rain_median, 2),
+            "high_rain_weeks": int(len(high_rain)),
+            "low_rain_weeks": int(len(low_rain)),
+            "high_rain_mean_price_rp": round(high_mean, 0),
+            "high_rain_median_price_rp": round(float(high_rain["harga_rp_kg"].median()), 0),
+            "high_rain_mean_wow_pct": round(float(high_rain["wow_pct"].mean()), 2),
+            "low_rain_mean_price_rp": round(low_mean, 0),
+            "low_rain_median_price_rp": round(float(low_rain["harga_rp_kg"].median()), 0),
+            "low_rain_mean_wow_pct": round(float(low_rain["wow_pct"].mean()), 2),
+            "price_diff_rp": round(selisih_rp, 0),
+            "price_premium_pct": round(selisih_pct, 2),
+            "mannwhitney_u": round(float(u_stat), 1),
+            "mannwhitney_p": round(float(u_pval), 6),
+        },
+        "calendar_vs_era5": {
+            "wet_months_nov_mar_mean_rain_mm": round(float(rain_cal["curah_hujan_mm"].mean()), 2),
+            "dry_months_apr_oct_mean_rain_mm": round(float(dry_cal["curah_hujan_mm"].mean()), 2),
+            "wet_months_mean_temp_c": round(float(rain_cal["suhu_rata_c"].mean()), 2),
+            "dry_months_mean_temp_c": round(float(dry_cal["suhu_rata_c"].mean()), 2),
+        },
+        "stationarity_weather": stationarity_weather,
+        "granger_weather": granger_weather,
+        "look_ahead_audit": {
+            "safe_for_direct_sarimax_exog": False,
+            "reason": (
+                "Observasi curah hujan/suhu aktual ERA5 pada minggu t+h belum tersedia saat melakukan "
+                "prediksi di origin t. Oleh karena itu, model ARIMA(1,1,1) dan SARIMAX(1,1,1)+dummy_hujan "
+                "eksisting dipertahankan agar bebas dari look-ahead bias; variabel cuaca aktual dianalisis "
+                "menggunakan korelasi berjeda (lag 1 & lag 4) dan uji Granger."
+            ),
+        },
+    }
 
 
 def _calc_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, float]:

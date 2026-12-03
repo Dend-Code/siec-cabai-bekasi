@@ -51,15 +51,19 @@ def load_raw_pihps(csv_path: str | Path) -> pd.DataFrame:
     return df
 
 
+def compute_week_start(tanggal_series: pd.Series) -> pd.Series:
+    """Menghitung tanggal awal minggu (Minggu–Sabtu) sesuai standar mingguan SIEC."""
+    dt = pd.to_datetime(tanggal_series, errors="coerce")
+    return dt - pd.to_timedelta((dt.dt.day_of_week + 1) % 7, unit="D")
+
+
 def aggregate_weekly(
     df_daily: pd.DataFrame,
     exog_df: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Mengagregasi data harian Cabai Merah Keriting menjadi deret waktu mingguan (Minggu–Sabtu)."""
     work = df_daily.copy()
-    work["week_start"] = work["tanggal"] - pd.to_timedelta(
-        (work["tanggal"].dt.day_of_week + 1) % 7, unit="D"
-    )
+    work["week_start"] = compute_week_start(work["tanggal"])
 
     weekly = (
         work.groupby("week_start", as_index=False)

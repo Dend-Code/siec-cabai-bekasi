@@ -79,6 +79,34 @@ class HargaAcuan(Base):
     aktif = Column(Boolean, default=True)
 
 
+class CuacaMingguan(Base):
+    __tablename__ = "cuaca_mingguan"
+    id_cuaca = Column(Integer, primary_key=True, autoincrement=True)
+    week_start = Column(Date, unique=True, nullable=False)
+    curah_hujan_mm = Column(Float, nullable=True)
+    curah_hujan_max_harian_mm = Column(Float, nullable=True)
+    hari_hujan = Column(Float, nullable=True)
+    suhu_rata_c = Column(Float, nullable=True)
+    jumlah_hari_cuaca = Column(Integer, nullable=False)
+    cuaca_lengkap_7_hari = Column(Boolean, default=True)
+    sumber_cuaca = Column(String(128), nullable=False)
+
+
+class AuditIntegrasi(Base):
+    __tablename__ = "audit_integrasi"
+    id_audit = Column(Integer, primary_key=True, autoincrement=True)
+    join_key = Column(String(32), nullable=False)
+    join_type = Column(String(64), nullable=False)
+    rows_before_primary = Column(Integer, nullable=False)
+    cols_before_primary = Column(Integer, nullable=False)
+    rows_after_merge = Column(Integer, nullable=False)
+    cols_after_merge = Column(Integer, nullable=False)
+    matched_weeks = Column(Integer, nullable=False)
+    unmatched_weeks = Column(Integer, nullable=False)
+    weather_coverage_pct = Column(Float, nullable=False)
+    dicatat_pada = Column(DateTime, default=datetime.utcnow)
+
+
 def get_engine(db_url: str | None = None):
     if db_url is None:
         default_sqlite = Path(__file__).resolve().parent.parent / "data" / "siec.db"
@@ -99,14 +127,17 @@ def sync_snapshot_to_db(
     forecast_df,
     market_status: dict,
     db_url: str | None = None,
+    df_integrated=None,
+    integration_report: dict | None = None,
 ) -> None:
-    """Menyimpan snapshot hasil ETL, evaluasi model, proyeksi, dan status siaga ke database."""
+    """Menyimpan snapshot hasil ETL, evaluasi model, proyeksi, integrasi cuaca, dan status siaga ke database."""
     engine = init_db(db_url)
     with Session(engine) as session:
         session.query(HargaHarian).delete()
         session.query(DatasetMingguan).delete()
         session.query(ModelProyeksi).delete()
         session.query(HasilProyeksi).delete()
+        session.query(CuacaMingguan).delete()
 
         session.add_all(
             [
@@ -174,11 +205,51 @@ def sync_snapshot_to_db(
                 )
             )
 
+        target_week = date.fromisoformat(market_status["week_start"])
+        session.query(LogPeringatan).filter(LogPeringatan.week_start == target_week).delete()
         session.add(
             LogPeringatan(
-                week_start=date.fromisoformat(market_status["week_start"]),
+                week_start=target_week,
                 status_siaga=market_status["status_siaga"],
                 pemicu=f"Harga Rp{market_status['harga_terkini']:,.0f}, WoW {market_status['wow_pct']:+.2f}%",
             )
         )
+
+        if df_integrated is not None and not df_integrated.empty and "curah_hujan_mm" in df_integrated.columns:
+            session.add_all(
+                [
+                    CuacaMingguan(
+                        week_start=row["week_start"].date(),
+                        curah_hujan_mm=None if row["curah_hujan_mm"] != row["curah_hujan_mm"] else float(row["curah_hujan_mm"]),
+                        curah_hujan_max_harian_mm=None
+                        if row["curah_hujan_max_harian_mm"] != row["curah_hujan_max_harian_mm"]
+                        else float(row["curah_hujan_max_harian_mm"]),
+                        hari_hujan=None if row["hari_hujan"] != row["hari_hujan"] else float(row["hari_hujan"]),
+                        suhu_rata_c=None if row["suhu_rata_c"] != row["suhu_rata_c"] else float(row["suhu_rata_c"]),
+                        jumlah_hari_cuaca=0
+                        if row["jumlah_hari_cuaca"] != row["jumlah_hari_cuaca"]
+                        else int(row["jumlah_hari_cuaca"]),
+                        cuaca_lengkap_7_hari=False
+                        if row["cuaca_lengkap_7_hari"] != row["cuaca_lengkap_7_hari"]
+                        else bool(row["cuaca_lengkap_7_hari"]),
+                        sumber_cuaca=str(row["sumber_cuaca"]),
+                    )
+                    for _, row in df_integrated.iterrows()
+                ]
+            )
+
+        if integration_report is not None:
+            session.add(
+                AuditIntegrasi(
+                    join_key=str(integration_report["join_key"]),
+                    join_type=str(integration_report["join_type"]),
+                    rows_before_primary=int(integration_report["rows_before_primary"]),
+                    cols_before_primary=int(integration_report["cols_before_primary"]),
+                    rows_after_merge=int(integration_report["rows_after_merge"]),
+                    cols_after_merge=int(integration_report["cols_after_merge"]),
+                    matched_weeks=int(integration_report["matched_weeks"]),
+                    unmatched_weeks=int(integration_report["unmatched_weeks"]),
+                    weather_coverage_pct=float(integration_report["weather_coverage_pct"]),
+                )
+            )
         session.commit()

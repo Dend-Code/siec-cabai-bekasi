@@ -10,6 +10,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src.analytics import (
+    analyze_weather_price_integration,
     evaluate_walk_forward,
     forecast_future,
     run_granger_and_ccf,
@@ -21,9 +22,15 @@ from src.dss import (
     generate_trader_recommendation,
 )
 from src.etl import aggregate_weekly, compute_descriptive_stats, load_raw_pihps
+from src.integration import (
+    aggregate_weather_weekly,
+    integrate_weekly_datasets,
+    load_raw_weather,
+)
 
 ROOT_DIR = Path(__file__).resolve().parent
 RAW_CSV = ROOT_DIR / "data" / "raw" / "harga_cabai_merah_keriting_bekasi_2023_2026.csv"
+WEATHER_CSV = ROOT_DIR / "data" / "raw" / "curah_hujan_bekasi_2023_2026.csv"
 REF_JSON = ROOT_DIR / "data" / "raw" / "referensi_pasar_dan_hap.json"
 
 st.set_page_config(
@@ -289,14 +296,37 @@ def load_core_data(exog_csv_bytes: bytes | None = None):
     adf = run_stationarity_tests(df_weekly["log_harga"])
     with open(REF_JSON, "r", encoding="utf-8") as f:
         ref = json.load(f)
-    return df_daily, df_weekly, stats, adf, ref
+
+    df_integrated = None
+    integration_report = None
+    weather_analysis = None
+    if WEATHER_CSV.exists():
+        df_weather_daily, _ = load_raw_weather(WEATHER_CSV)
+        df_weather_weekly = aggregate_weather_weekly(df_weather_daily)
+        df_integrated, integration_report = integrate_weekly_datasets(df_weekly, df_weather_weekly)
+        weather_analysis = analyze_weather_price_integration(df_integrated)
+
+    return df_daily, df_weekly, stats, adf, ref, df_integrated, integration_report, weather_analysis
 
 
 @st.cache_data(show_spinner=False)
-def run_modeling_cached(df_weekly: pd.DataFrame, model_choice: str, horizon: int, n_origins: int):
-    exog_cols = [c for c in ["dummy_hujan", "stok_cabai_ton", "nino_34"] if c in df_weekly.columns]
-    granger = run_granger_and_ccf(df_weekly, candidate_cols=exog_cols, max_lag=4)
-    passed_exog = [g["variabel"] for g in granger if g["lolos_uji"]]
+def run_modeling_cached(
+    df_weekly: pd.DataFrame,
+    df_integrated: pd.DataFrame | None,
+    model_choice: str,
+    horizon: int,
+    n_origins: int,
+):
+    granger_source = df_integrated if df_integrated is not None else df_weekly
+    granger_cols = [
+        c
+        for c in ["dummy_hujan", "curah_hujan_mm", "suhu_rata_c", "stok_cabai_ton", "nino_34"]
+        if c in granger_source.columns
+    ]
+    granger = run_granger_and_ccf(granger_source, candidate_cols=granger_cols, max_lag=4)
+    # Jaga spesifikasi SARIMAX tetap bebas look-ahead bias (hanya fitur kalender/CSV unggahan sah)
+    sarimax_allowed = [c for c in ["dummy_hujan", "stok_cabai_ton", "nino_34"] if c in df_weekly.columns]
+    passed_exog = [g["variabel"] for g in granger if g["lolos_uji"] and g["variabel"] in sarimax_allowed]
     eval_exog = passed_exog if passed_exog else ["dummy_hujan"]
     eval_rows = evaluate_walk_forward(
         df_weekly,
@@ -371,9 +401,9 @@ with st.sidebar:
     )
 
 
-df_daily, df_weekly, desc_stats, adf_res, ref_data = load_core_data(exog_bytes)
+df_daily, df_weekly, desc_stats, adf_res, ref_data, df_integrated, integration_report, weather_analysis = load_core_data(exog_bytes)
 granger_rows, eval_rows, fc_df = run_modeling_cached(
-    df_weekly, model_choice, horizon_weeks, n_test_origins
+    df_weekly, df_integrated, model_choice, horizon_weeks, n_test_origins
 )
 market_status = evaluate_market_status(df_weekly)
 trader_dss = generate_trader_recommendation(market_status, fc_df, eval_rows)
@@ -449,7 +479,7 @@ if market_status["status_siaga"] == "BAHAYA":
                 <ul style="margin: 0.3rem 0 0 1.2rem; padding:0;">
                     <li><b>Bahaya Rugi Harga Anjlok Tiba-Tiba (Bagi Pedagang):</b> Berdasarkan riwayat 2023–2026, saat harga sudah di puncak (&ge;Rp70.000/kg), harga sewaktu-waktu bisa berbalik turun drastis saat panen masuk. Jika Anda menyetok banyak cabai dengan modal mahal hari ini, Anda berisiko <b>jual rugi</b> saat harga pasar turun.</li>
                     <li><b>Bahaya Cabai Busuk / Susut dalam 3 Hari:</b> Cabai segar hanya tahan <b>&plusmn;3 hari</b>. Di saat harga semahal ini ({fmt_rp(harga_now)}/kg), pembeli eceran biasanya mengurangi jumlah belanja sehingga barang lebih lambat habis dan rawan busuk di lapak.</li>
-                    <li><b>Bahaya Tekanan Daya Beli (Bagi Masyarakat & TPID):</b> Harga sudah <b>+30,0% di atas Harga Acuan Pemerintah (Rp55.000/kg)</b> sehingga menekan pengeluaran rumah tangga dan warung makan di Kota Bekasi.</li>
+                    <li><b>Bahaya Tekanan Daya Beli (Bagi Masyarakat & TPID):</b> Harga sudah <b>{market_status['selisih_hap_pct']:+.1f}% dibanding Harga Acuan Pemerintah (Rp55.000/kg)</b> sehingga menekan pengeluaran rumah tangga dan warung makan di Kota Bekasi.</li>
                 </ul>
             </div>
         </div>
@@ -550,6 +580,8 @@ with tab_pedagang:
         )
 
     with k3:
+        diff_prev = harga_now - harga_prev
+        arah_wow = "naik" if diff_prev > 0 else ("turun" if diff_prev < 0 else "stabil")
         st.markdown(
             f"""
             <div class="kpi-glass">
@@ -561,7 +593,7 @@ with tab_pedagang:
                     </span>
                 </div>
                 <div class="kpi-explain">
-                    <b>Artinya:</b> Mengukur kecepatan naik/turun harga dibanding minggu lalu. Minggu ini harga <b>turun 2,39% (-Rp1.750/kg)</b>, artinya tidak terjadi lonjakan kejutan mingguan.
+                    <b>Artinya:</b> Mengukur kecepatan naik/turun harga dibanding minggu lalu. Minggu ini harga <b>{arah_wow} {abs(wow_now):.2f}% ({diff_prev:+,.0f} Rp/kg)</b>, artinya {'terjadi lonjakan tajam' if wow_now >= 20 else 'tidak terjadi lonjakan kejutan mingguan'}.
                 </div>
             </div>
             """,
@@ -580,7 +612,7 @@ with tab_pedagang:
                     </span>
                 </div>
                 <div class="kpi-explain">
-                    <b>Artinya:</b> Pemerintah (Bapanas) menetapkan batas harga wajar konsumen maksimal <b>Rp55.000/kg</b>. Harga saat ini sudah <b>Rp16.500/kg lebih mahal</b> dari batas wajar tersebut.
+                    <b>Artinya:</b> Pemerintah (Bapanas) menetapkan batas harga wajar konsumen maksimal <b>Rp55.000/kg</b>. Harga saat ini <b>{fmt_rp(abs(selisih_hap))}/kg {'lebih mahal' if selisih_hap >= 0 else 'lebih rendah'}</b> dari batas wajar tersebut.
                 </div>
             </div>
             """,
@@ -956,12 +988,19 @@ with tab_pedagang:
     )
     st.dataframe(eval_disp, hide_index=True, use_container_width=True)
 
+    h1_ar = next((r for r in eval_rows if r["horizon_minggu"] == 1 and "ARIMA" in r["model"]), None)
+    h1_nv = next((r for r in eval_rows if r["horizon_minggu"] == 1 and "Naive" in r["model"]), None)
+    h4_ar = next((r for r in eval_rows if r["horizon_minggu"] == 4 and "ARIMA" in r["model"]), None)
+    h1_ar_txt = f"{h1_ar['mape']:.2f}% atau ±{fmt_rp(h1_ar['mae'])}/kg" if h1_ar else "-"
+    h1_nv_txt = f"{h1_nv['mape']:.2f}% atau ±{fmt_rp(h1_nv['mae'])}/kg" if h1_nv else "-"
+    h4_ar_txt = f"~{h4_ar['mape']:.1f}% (±{fmt_rp(h4_ar['mae'])}/kg)" if h4_ar else "-"
+
     st.markdown(
-        """
+        f"""
         <div class="glass-card" style="padding: 0.9rem 1.15rem; font-size:0.84rem; color:#cbd5e1; line-height:1.55;">
             <b>📌 Kesimpulan Jujur & Keterbatasan Data yang Wajib Diketahui Pengguna:</b><br>
-            1. <b>Untuk 1 Minggu ke Depan:</b> Model <b>ARIMA(1,1,1)</b> lebih akurat (rata-rata meleset <b>7,81% atau &plusmn;Rp4.226/kg</b>) dibandingkan tebakan Naive (8,46% atau &plusmn;Rp4.475/kg).<br>
-            2. <b>Untuk 4 Minggu ke Depan:</b> Prediksi meleset sekitar <b>~19,7% (&plusmn;Rp10.276/kg)</b> karena data historis baru mencakup <b>199 minggu (~4 siklus tahunan)</b> dan belum terhubung otomatis dengan stok harian Simawas. Oleh sebab itu, pedagang disarankan selalu melihat <b>Rentang Kemungkinan Wajar (80%)</b>, bukan hanya satu angka tunggal.
+            1. <b>Untuk 1 Minggu ke Depan:</b> Model <b>ARIMA(1,1,1)</b> mencatat rata-rata meleset <b>{h1_ar_txt}</b> dibandingkan tebakan Naive ({h1_nv_txt}).<br>
+            2. <b>Untuk 4 Minggu ke Depan:</b> Prediksi meleset sekitar <b>{h4_ar_txt}</b> karena data historis baru mencakup <b>{desc_stats['n_weekly']} minggu (~4 siklus tahunan)</b> dan belum terhubung otomatis dengan stok harian Simawas. Oleh sebab itu, pedagang disarankan selalu melihat <b>Rentang Kemungkinan Wajar (80%)</b>, bukan hanya satu angka tunggal.
         </div>
         """,
         unsafe_allow_html=True,
@@ -1037,7 +1076,7 @@ with tab_tpid:
             </div>
             <div style="font-size:0.85rem; color:#cbd5e1; line-height:1.55;">
                 Berdasarkan <b>{hap['regulasi']}</b>:<br>
-                • <b>Batas Wajar Harga Eceran Konsumen:</b> {fmt_rp(hap['konsumen_bawah_rp'])}/kg s.d. <b>{fmt_rp(hap['konsumen_atas_rp'])}/kg</b> (Harga Bekasi saat ini <b>{fmt_rp(harga_now)}/kg</b> atau <b>+30,0% di atas batas atas</b>).<br>
+                • <b>Batas Wajar Harga Eceran Konsumen:</b> {fmt_rp(hap['konsumen_bawah_rp'])}/kg s.d. <b>{fmt_rp(hap['konsumen_atas_rp'])}/kg</b> (Harga Bekasi saat ini <b>{fmt_rp(harga_now)}/kg</b> atau <b>{market_status['selisih_hap_pct']:+.1f}% dibanding batas atas</b>).<br>
                 • <b>Batas Wajar Harga Tingkat Petani/Produsen:</b> {fmt_rp(hap['produsen_bawah_rp'])}/kg s.d. {fmt_rp(hap['produsen_atas_rp'])}/kg.
             </div>
         </div>
@@ -1142,7 +1181,7 @@ with tab_eksplorasi:
                 1. <b>Kemiripan Harga Minggu Ini dengan Minggu Lalu (Autokorelasi Lag-1 = <code>{desc_stats['autocorr_lag1']}</code> atau 88,45%):</b><br>
                    &rarr; <i>Artinya:</i> Harga cabai minggu depan sangat dipengaruhi oleh harga minggu ini (kemiripan 88%). Itulah sebabnya harga cabai tidak langsung turun dalam sehari, melainkan bertahan mahal selama beberapa minggu sebelum akhirnya turun.<br><br>
                 2. <b>Siklus Balik Arah 6 Bulanan (Autokorelasi Lag-26 = <code>{desc_stats['autocorr_lag26']}</code> / Negatif):</b><br>
-                   &rarr; <i>Artinya:</i> Angka negatif (-0,24) pada jeda 26 minggu (~6 bulan) membuktikan <b>Siklus Cobweb</b>: jika hari ini harga sangat mahal, petani ramai-ramai menanam cabai sehingga 4–6 bulan kemudian panen melimpah dan harga berbalik anjlok.<br><br>
+                   &rarr; <i>Artinya:</i> Angka negatif ({desc_stats['autocorr_lag26']:.2f}) pada jeda 26 minggu (~6 bulan) membuktikan <b>Siklus Cobweb</b>: jika hari ini harga sangat mahal, petani ramai-ramai menanam cabai sehingga 4–6 bulan kemudian panen melimpah dan harga berbalik anjlok.<br><br>
                 3. <b>Uji Kestabilan Data (Uji ADF Level <i>p</i> = <code>{adf_res['level_pvalue']}</code>; Selisih Mingguan <i>p</i> = <code>{adf_res['diff1_pvalue']}</code>):</b><br>
                    &rarr; <i>Artinya:</i> Karena nilai <i>p</i> jauh di bawah 0,05, pola naik-turun log harga cabai sah secara statistik untuk diprediksi menggunakan model <b>ARIMA(1,1,1) / SARIMAX</b>.
             </div>
@@ -1190,3 +1229,70 @@ with tab_eksplorasi:
         "Hari Kerja",
     ]
     st.dataframe(tail_show, hide_index=True, use_container_width=True)
+
+    if df_integrated is not None and integration_report is not None and weather_analysis is not None:
+        st.divider()
+        st.markdown(
+            '<div class="section-title">🌦️ Integrasi Data Minggu ke-11: Harga PIHPS × Cuaca Open-Meteo ERA5</div>'
+            '<div class="section-subtitle">Penggabungan <b>LEFT JOIN</b> berbasis kunci <code>week_start</code> (Minggu–Sabtu) antara harga cabai PIHPS Kota Bekasi dan data historis curah hujan/suhu ERA5 (tanpa mengubah model ARIMA/SARIMAX).</div>',
+            unsafe_allow_html=True,
+        )
+
+        reg = weather_analysis["rainfall_regime_comparison"]
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Baris Sebelum -> Sesudah", f"{integration_report['rows_before_primary']} -> {integration_report['rows_after_merge']}", "0 row explosion")
+        m2.metric("Coverage Data Cuaca", f"{integration_report['weather_coverage_pct']:.1f}%", f"{integration_report['matched_weeks']}/{integration_report['rows_after_merge']} minggu")
+        m3.metric("Mean Harga Hujan Tinggi", fmt_rp(reg["high_rain_mean_price_rp"]), f"+{reg['price_premium_pct']:.1f}% vs hujan rendah")
+        m4.metric("Uji Mann-Whitney Hujan", f"p = {reg['mannwhitney_p']:.6f}", f"Median split {reg['median_threshold_mm']} mm")
+
+        fig_w = go.Figure()
+        fig_w.add_trace(
+            go.Bar(
+                x=df_integrated["week_start"],
+                y=df_integrated["curah_hujan_mm"],
+                name="Curah Hujan Mingguan (mm, ERA5)",
+                marker_color="rgba(56, 189, 248, 0.38)",
+                yaxis="y2",
+            )
+        )
+        fig_w.add_trace(
+            go.Scatter(
+                x=df_integrated["week_start"],
+                y=df_integrated["harga_rp_kg"],
+                mode="lines",
+                name="Harga Cabai Mingguan (Rp/kg, PIHPS)",
+                line=dict(color="#F59E0B", width=2.4),
+            )
+        )
+        fig_w.update_layout(
+            height=380,
+            paper_bgcolor="rgba(15, 23, 42, 0.45)",
+            plot_bgcolor="rgba(15, 23, 42, 0.35)",
+            font=dict(color="#E2E8F0", family="Plus Jakarta Sans, sans-serif"),
+            margin=dict(l=14, r=14, t=38, b=14),
+            yaxis=dict(title="Harga Cabai (Rp/kg)", tickprefix="Rp", gridcolor="rgba(148, 163, 184, 0.12)"),
+            yaxis2=dict(title="Curah Hujan (mm/minggu)", overlaying="y", side="right", showgrid=False),
+            hovermode="x unified",
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+        )
+        st.plotly_chart(fig_w, use_container_width=True)
+
+        corr_df = pd.DataFrame(weather_analysis["correlations"])[
+            ["label_cuaca", "label_target", "n_observasi", "pearson_r", "pearson_p", "spearman_rho", "spearman_p", "signifikan_5pct"]
+        ]
+        corr_df.columns = [
+            "Variabel Cuaca",
+            "Target Harga",
+            "N",
+            "Pearson r",
+            "p-value (Pearson)",
+            "Spearman rho",
+            "p-value (Spearman)",
+            "Signifikan (α=5%)?",
+        ]
+        st.dataframe(corr_df, hide_index=True, use_container_width=True)
+
+        st.info(
+            f"**Catatan Metodologis (Look-Ahead Bias & Kausalitas):** {weather_analysis['look_ahead_audit']['reason']} "
+            "Korelasi atau signifikansi Granger menunjukkan keterkaitan/keterdahuluan prediktif, bukan pembuktian sebab-akibat kausal tunggal."
+        )
